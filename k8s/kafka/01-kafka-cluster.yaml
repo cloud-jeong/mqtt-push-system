@@ -1,0 +1,113 @@
+# ============================================================
+# Strimzi Kafka Cluster
+# 설치 전: kubectl create -f https://strimzi.io/install/latest?namespace=kafka
+# ============================================================
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: push-kafka
+  namespace: kafka
+spec:
+  kafka:
+    version: 3.7.0
+    replicas: 3
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+    config:
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      inter.broker.protocol.version: "3.7"
+      # 대규모 push를 위한 튜닝
+      num.network.threads: 8
+      num.io.threads: 16
+      socket.send.buffer.bytes: 102400
+      socket.receive.buffer.bytes: 102400
+      socket.request.max.bytes: 104857600
+      log.retention.hours: 24
+      log.segment.bytes: 1073741824
+    storage:
+      type: jbod
+      volumes:
+        - id: 0
+          type: persistent-claim
+          size: 20Gi
+          deleteClaim: false
+    resources:
+      requests:
+        memory: 2Gi
+        cpu: "500m"
+      limits:
+        memory: 4Gi
+        cpu: "2000m"
+    jvmOptions:
+      -Xms: 1024m
+      -Xmx: 2048m
+  zookeeper:
+    replicas: 3
+    storage:
+      type: persistent-claim
+      size: 5Gi
+      deleteClaim: false
+    resources:
+      requests:
+        memory: 512Mi
+        cpu: "250m"
+      limits:
+        memory: 1Gi
+        cpu: "500m"
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}
+---
+# Push 서비스용 Kafka Topics
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: push-unicast
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: push-kafka
+spec:
+  partitions: 12
+  replicas: 3
+  config:
+    retention.ms: 86400000   # 24시간
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: push-broadcast
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: push-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 3600000    # 1시간
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: push-group
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: push-kafka
+spec:
+  partitions: 12
+  replicas: 3
+  config:
+    retention.ms: 86400000
+    cleanup.policy: delete

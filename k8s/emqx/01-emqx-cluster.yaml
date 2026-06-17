@@ -1,0 +1,108 @@
+# ============================================================
+# EMQX MQTT Broker Cluster
+# 설치 전: helm repo add emqx https://repos.emqx.io/charts
+#          helm install emqx-operator emqx/emqx-operator -n emqx
+# ============================================================
+apiVersion: apps.emqx.io/v2beta1
+kind: EMQX
+metadata:
+  name: emqx-cluster
+  namespace: emqx
+spec:
+  image: emqx/emqx:5.6.0
+  replicaCount: 3
+  config:
+    data: |
+      # MQTT 설정
+      mqtt.max_packet_size = 1MB
+      mqtt.max_clientid_len = 128
+      mqtt.max_topic_levels = 16
+      mqtt.max_qos_allowed = 2
+      mqtt.retain_available = true
+      mqtt.session.expiry_interval = 7200s
+
+      # 연결 설정 (대규모 단말 대응)
+      listener.tcp.default.max_connections = 100000
+      listener.tcp.default.acceptors = 32
+      listener.ssl.default.max_connections = 50000
+
+      # 성능 튜닝
+      node.process_limit = 2000000
+      node.max_ports = 1000000
+
+      # Kafka 브릿지 (EMQX → Kafka로 메시지 전달)
+      bridges.kafka.push_bridge.enable = true
+      bridges.kafka.push_bridge.bootstrap_hosts = "push-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
+      bridges.kafka.push_bridge.connect_timeout = 5s
+      bridges.kafka.push_bridge.min_metadata_refresh_interval = 3s
+      bridges.kafka.push_bridge.metadata_request_timeout = 5s
+      bridges.kafka.push_bridge.producer.topic_mapping = [
+        {
+          mqtt_topic = "device/+/status",
+          kafka_topic = "device-status",
+          qos = 1,
+          payload_template = "${payload}"
+        }
+      ]
+  coreTemplate:
+    spec:
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: "500m"
+        limits:
+          memory: 2Gi
+          cpu: "2000m"
+      volumeClaimTemplates:
+        - metadata:
+            name: emqx-data
+          spec:
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: 10Gi
+  dashboardServiceTemplate:
+    spec:
+      type: ClusterIP
+  listenersServiceTemplate:
+    spec:
+      type: ClusterIP
+---
+# EMQX 대시보드 서비스 (포트포워딩 용)
+apiVersion: v1
+kind: Service
+metadata:
+  name: emqx-dashboard
+  namespace: emqx
+spec:
+  selector:
+    apps.emqx.io/instance: emqx-cluster
+  ports:
+    - name: dashboard
+      port: 18083
+      targetPort: 18083
+    - name: mqtt
+      port: 1883
+      targetPort: 1883
+    - name: mqtts
+      port: 8883
+      targetPort: 8883
+    - name: ws
+      port: 8083
+      targetPort: 8083
+  type: ClusterIP
+---
+# 내부 서비스 (Push Server → EMQX 접근용)
+apiVersion: v1
+kind: Service
+metadata:
+  name: emqx-mqtt
+  namespace: emqx
+spec:
+  selector:
+    apps.emqx.io/instance: emqx-cluster
+  ports:
+    - name: mqtt
+      port: 1883
+      targetPort: 1883
+  type: ClusterIP

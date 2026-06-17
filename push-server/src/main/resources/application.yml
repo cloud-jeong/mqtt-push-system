@@ -1,0 +1,65 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: push-server
+
+  # Redis (세션/디바이스 레지스트리)
+  data:
+    redis:
+      host: ${REDIS_HOST:redis-service.push-server.svc.cluster.local}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 50
+          max-idle: 20
+          min-idle: 5
+
+  # Kafka
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:push-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: "1"
+      retries: 3
+      batch-size: 16384
+      linger-ms: 5
+      buffer-memory: 33554432
+    consumer:
+      group-id: push-server-group
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 500
+
+# MQTT 설정
+mqtt:
+  broker-url: ${MQTT_BROKER_URL:tcp://emqx-mqtt.emqx.svc.cluster.local:1883}
+  client-id: push-server-${random.uuid}
+  username: ${MQTT_USERNAME:pushserver}
+  password: ${MQTT_PASSWORD:pushserver123}
+  connection-timeout: 10
+  keep-alive-interval: 60
+  clean-session: false
+
+# Kafka 토픽 이름
+kafka:
+  topics:
+    unicast: push-unicast
+    broadcast: push-broadcast
+    group: push-group
+
+# 모니터링
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    export:
+      prometheus:
+        enabled: true
